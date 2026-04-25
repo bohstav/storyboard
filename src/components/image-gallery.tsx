@@ -1,18 +1,33 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useCallback } from "react";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import {
   AlertCircle,
   Loader2,
   Clock,
+  Heart,
+  Download,
+  Archive,
+  Copy,
+  Check,
+  CheckSquare,
+  Square,
+  X,
 } from "lucide-react";
 import type { Generation, GeneratedImage } from "@/lib/types";
 
 interface ImageGalleryProps {
   generations: Generation[];
   onImageClick: (image: GeneratedImage, generation: Generation) => void;
+  onFavoriteToggle?: (imageId: string, favorited: boolean) => void;
+  onArchiveImages?: (imageIds: string[]) => void;
+  selectionMode?: boolean;
+  onSelectionModeChange?: (mode: boolean) => void;
+  selectedIds?: Set<string>;
+  onSelectionChange?: (ids: Set<string>) => void;
 }
 
 function getImageUrl(key: string) {
@@ -46,7 +61,8 @@ function GenerationPending({
   const config = getStatusConfig(generation.status);
   if (!config) return null;
   const Icon = config.icon;
-  const isAnimating = generation.status === "submitted" || generation.status === "polling";
+  const isAnimating =
+    generation.status === "submitted" || generation.status === "polling";
 
   return (
     <div
@@ -78,13 +94,7 @@ function GenerationPending({
   );
 }
 
-function GenerationError({
-  generation,
-  onRetry,
-}: {
-  generation: Generation;
-  onRetry?: () => void;
-}) {
+function GenerationError({ generation }: { generation: Generation }) {
   return (
     <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 flex flex-col items-center justify-center gap-3 min-h-[200px]">
       <AlertCircle className="w-8 h-8 text-destructive" />
@@ -96,17 +106,9 @@ function GenerationError({
           {generation.errorMessage || "An unknown error occurred"}
         </p>
         <p className="text-xs text-muted-foreground line-clamp-1 max-w-[200px]">
-          "{generation.prompt}"
+          &ldquo;{generation.prompt}&rdquo;
         </p>
       </div>
-      {onRetry && (
-        <button
-          onClick={onRetry}
-          className="text-xs text-primary hover:underline mt-1"
-        >
-          Retry
-        </button>
-      )}
     </div>
   );
 }
@@ -115,23 +117,67 @@ function ImageCard({
   image,
   generation,
   onClick,
+  selectionMode,
+  selected,
+  onSelect,
+  onFavoriteToggle,
 }: {
   image: GeneratedImage;
   generation: Generation;
   onClick: () => void;
+  selectionMode?: boolean;
+  selected?: boolean;
+  onSelect?: () => void;
+  onFavoriteToggle?: (imageId: string, favorited: boolean) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
+  const [copied, setCopied] = useState(false);
   const aspectRatio = image.width / image.height;
+
+  const handleCopyPrompt = useCallback(
+    async (e: React.MouseEvent) => {
+      e.stopPropagation();
+      await navigator.clipboard.writeText(generation.prompt);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    },
+    [generation.prompt]
+  );
+
+  const handleFavorite = useCallback(
+    async (e: React.MouseEvent) => {
+      e.stopPropagation();
+      const res = await fetch(`/api/images/${image.id}/favorite`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ favorited: !image.isFavorited }),
+      });
+      if (res.ok) {
+        onFavoriteToggle?.(image.id, !image.isFavorited);
+      }
+    },
+    [image.id, image.isFavorited, onFavoriteToggle]
+  );
+
+  const handleClick = useCallback(() => {
+    if (selectionMode) {
+      onSelect?.();
+    } else {
+      onClick();
+    }
+  }, [selectionMode, onSelect, onClick]);
 
   return (
     <div
-      className="group relative rounded-xl overflow-hidden cursor-pointer border hover:border-primary/50 transition-all hover:shadow-lg"
-      onClick={onClick}
+      className={`group relative rounded-xl overflow-hidden cursor-pointer border transition-all hover:shadow-lg ${
+        selected
+          ? "border-primary ring-2 ring-primary/30"
+          : "hover:border-primary/50"
+      }`}
+      onClick={handleClick}
       style={{ aspectRatio }}
     >
-      {!loaded && (
-        <Skeleton className="absolute inset-0" />
-      )}
+      {!loaded && <Skeleton className="absolute inset-0" />}
       <img
         src={getImageUrl(image.thumbnailKey)}
         alt={generation.prompt}
@@ -139,6 +185,26 @@ function ImageCard({
         loading="lazy"
         onLoad={() => setLoaded(true)}
       />
+
+      {/* Selection checkbox */}
+      {selectionMode && (
+        <div className="absolute top-2 left-2 z-10">
+          {selected ? (
+            <CheckSquare className="w-5 h-5 text-primary drop-shadow-md" />
+          ) : (
+            <Square className="w-5 h-5 text-white drop-shadow-md" />
+          )}
+        </div>
+      )}
+
+      {/* Favorite indicator */}
+      {image.isFavorited && !selectionMode && (
+        <div className="absolute top-2 right-2">
+          <Heart className="w-4 h-4 text-red-500 fill-red-500 drop-shadow-md" />
+        </div>
+      )}
+
+      {/* Hover overlay */}
       <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
       <div className="absolute bottom-0 left-0 right-0 p-3 opacity-0 group-hover:opacity-100 transition-opacity">
         <p className="text-white text-xs line-clamp-2">{generation.prompt}</p>
@@ -154,11 +220,44 @@ function ImageCard({
           </span>
         </div>
       </div>
+
+      {/* Quick actions on hover (non-selection mode) */}
+      {!selectionMode && (
+        <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+          <button
+            onClick={handleFavorite}
+            className="p-1.5 rounded-md bg-black/40 hover:bg-black/60 transition-colors"
+          >
+            <Heart
+              className={`w-3.5 h-3.5 ${image.isFavorited ? "text-red-500 fill-red-500" : "text-white"}`}
+            />
+          </button>
+          <button
+            onClick={handleCopyPrompt}
+            className="p-1.5 rounded-md bg-black/40 hover:bg-black/60 transition-colors"
+          >
+            {copied ? (
+              <Check className="w-3.5 h-3.5 text-green-400" />
+            ) : (
+              <Copy className="w-3.5 h-3.5 text-white" />
+            )}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
-export function ImageGallery({ generations, onImageClick }: ImageGalleryProps) {
+export function ImageGallery({
+  generations,
+  onImageClick,
+  onFavoriteToggle,
+  onArchiveImages,
+  selectionMode = false,
+  onSelectionModeChange,
+  selectedIds = new Set(),
+  onSelectionChange,
+}: ImageGalleryProps) {
   const items = useMemo(() => {
     const result: Array<
       | { type: "image"; image: GeneratedImage; generation: Generation }
@@ -169,7 +268,9 @@ export function ImageGallery({ generations, onImageClick }: ImageGalleryProps) {
     for (const gen of generations) {
       if (gen.status === "succeeded" && gen.images.length > 0) {
         for (const img of gen.images) {
-          result.push({ type: "image", image: img, generation: gen });
+          if (!img.archivedAt) {
+            result.push({ type: "image", image: img, generation: gen });
+          }
         }
       } else if (gen.status === "failed") {
         result.push({ type: "error", generation: gen });
@@ -184,6 +285,70 @@ export function ImageGallery({ generations, onImageClick }: ImageGalleryProps) {
 
     return result;
   }, [generations]);
+
+  const imageItems = useMemo(
+    () => items.filter((i) => i.type === "image") as Array<{
+      type: "image";
+      image: GeneratedImage;
+      generation: Generation;
+    }>,
+    [items]
+  );
+
+  const handleSelectAll = useCallback(() => {
+    const allIds = new Set(imageItems.map((i) => i.image.id));
+    onSelectionChange?.(allIds);
+  }, [imageItems, onSelectionChange]);
+
+  const handleDeselectAll = useCallback(() => {
+    onSelectionChange?.(new Set());
+  }, [onSelectionChange]);
+
+  const handleToggleSelect = useCallback(
+    (imageId: string) => {
+      const next = new Set(selectedIds);
+      if (next.has(imageId)) {
+        next.delete(imageId);
+      } else {
+        next.add(imageId);
+      }
+      onSelectionChange?.(next);
+    },
+    [selectedIds, onSelectionChange]
+  );
+
+  const handleBatchDownload = useCallback(async () => {
+    for (const item of imageItems) {
+      if (selectedIds.has(item.image.id)) {
+        const url = getImageUrl(item.image.storageKey);
+        const res = await fetch(url);
+        const blob = await res.blob();
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `storyboard-${item.image.id}.png`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(a.href);
+      }
+    }
+  }, [imageItems, selectedIds]);
+
+  const handleBatchArchive = useCallback(async () => {
+    const ids = [...selectedIds];
+    await Promise.all(
+      ids.map((id) =>
+        fetch(`/api/images/${id}/archive`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ archived: true }),
+        })
+      )
+    );
+    onArchiveImages?.(ids);
+    onSelectionChange?.(new Set());
+    onSelectionModeChange?.(false);
+  }, [selectedIds, onArchiveImages, onSelectionChange, onSelectionModeChange]);
 
   if (items.length === 0) {
     return (
@@ -200,33 +365,84 @@ export function ImageGallery({ generations, onImageClick }: ImageGalleryProps) {
   }
 
   return (
-    <div className="columns-2 md:columns-3 lg:columns-4 gap-3 space-y-3">
-      {items.map((item, i) => {
-        if (item.type === "image") {
+    <div className="space-y-3">
+      {/* Batch toolbar */}
+      {selectionMode && (
+        <div className="flex items-center gap-2 p-3 bg-muted/50 rounded-lg border">
+          <span className="text-sm font-medium">
+            {selectedIds.size} selected
+          </span>
+          <Button variant="ghost" size="xs" onClick={handleSelectAll}>
+            Select All
+          </Button>
+          <Button variant="ghost" size="xs" onClick={handleDeselectAll}>
+            Deselect
+          </Button>
+          <div className="flex-1" />
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleBatchDownload}
+            disabled={selectedIds.size === 0}
+          >
+            <Download className="w-4 h-4 mr-1.5" />
+            Download
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleBatchArchive}
+            disabled={selectedIds.size === 0}
+          >
+            <Archive className="w-4 h-4 mr-1.5" />
+            Archive
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => {
+              onSelectionModeChange?.(false);
+              onSelectionChange?.(new Set());
+            }}
+          >
+            <X className="w-4 h-4" />
+          </Button>
+        </div>
+      )}
+
+      {/* Gallery grid */}
+      <div className="columns-2 md:columns-3 lg:columns-4 gap-3 space-y-3">
+        {items.map((item) => {
+          if (item.type === "image") {
+            return (
+              <ImageCard
+                key={item.image.id}
+                image={item.image}
+                generation={item.generation}
+                onClick={() => onImageClick(item.image, item.generation)}
+                selectionMode={selectionMode}
+                selected={selectedIds.has(item.image.id)}
+                onSelect={() => handleToggleSelect(item.image.id)}
+                onFavoriteToggle={onFavoriteToggle}
+              />
+            );
+          }
+          if (item.type === "pending") {
+            return (
+              <GenerationPending
+                key={`pending-${item.generation.id}`}
+                generation={item.generation}
+              />
+            );
+          }
           return (
-            <ImageCard
-              key={item.image.id}
-              image={item.image}
+            <GenerationError
+              key={`error-${item.generation.id}`}
               generation={item.generation}
-              onClick={() => onImageClick(item.image, item.generation)}
             />
           );
-        }
-        if (item.type === "pending") {
-          return (
-            <GenerationPending
-              key={`pending-${item.generation.id}`}
-              generation={item.generation}
-            />
-          );
-        }
-        return (
-          <GenerationError
-            key={`error-${item.generation.id}`}
-            generation={item.generation}
-          />
-        );
-      })}
+        })}
+      </div>
     </div>
   );
 }

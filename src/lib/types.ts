@@ -39,6 +39,19 @@ export interface GeneratedImage {
   sequenceIndex: number | null;
   isFavorited: boolean;
   createdAt: string;
+  archivedAt: string | null;
+}
+
+export interface Asset {
+  id: string;
+  userId: string;
+  projectId: string | null;
+  kind: "reference_image" | "prompt_fragment" | "character" | "style_ref";
+  name: string;
+  content: string;
+  tags: string[];
+  createdAt: string;
+  archivedAt: string | null;
 }
 
 export interface GenerationEvent {

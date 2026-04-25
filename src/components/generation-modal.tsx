@@ -1,13 +1,22 @@
 "use client";
 
+import { useState, useCallback } from "react";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
+import {
+  Download,
+  Heart,
+  Archive,
+  Copy,
+  Check,
+} from "lucide-react";
 import { MODEL_REGISTRY } from "@/lib/models";
 import type { Generation, GeneratedImage } from "@/lib/types";
 
@@ -16,6 +25,8 @@ interface GenerationModalProps {
   generation: Generation | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onFavoriteToggle?: (imageId: string, favorited: boolean) => void;
+  onArchive?: (imageId: string) => void;
 }
 
 function getImageUrl(key: string) {
@@ -37,7 +48,63 @@ export function GenerationModal({
   generation,
   open,
   onOpenChange,
+  onFavoriteToggle,
+  onArchive,
 }: GenerationModalProps) {
+  const [copied, setCopied] = useState(false);
+  const [favoriting, setFavoriting] = useState(false);
+
+  const handleDownload = useCallback(async () => {
+    if (!image) return;
+    const url = getImageUrl(image.storageKey);
+    const res = await fetch(url);
+    const blob = await res.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `storyboard-${image.id}.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(a.href);
+  }, [image]);
+
+  const handleCopyPrompt = useCallback(async () => {
+    if (!generation) return;
+    await navigator.clipboard.writeText(generation.prompt);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }, [generation]);
+
+  const handleFavorite = useCallback(async () => {
+    if (!image || favoriting) return;
+    setFavoriting(true);
+    try {
+      const res = await fetch(`/api/images/${image.id}/favorite`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ favorited: !image.isFavorited }),
+      });
+      if (res.ok) {
+        onFavoriteToggle?.(image.id, !image.isFavorited);
+      }
+    } finally {
+      setFavoriting(false);
+    }
+  }, [image, favoriting, onFavoriteToggle]);
+
+  const handleArchive = useCallback(async () => {
+    if (!image) return;
+    const res = await fetch(`/api/images/${image.id}/archive`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archived: true }),
+    });
+    if (res.ok) {
+      onArchive?.(image.id);
+      onOpenChange(false);
+    }
+  }, [image, onArchive, onOpenChange]);
+
   if (!image || !generation) return null;
 
   const model = MODEL_REGISTRY[generation.modelId];
@@ -62,6 +129,48 @@ export function GenerationModal({
                 Generation Details
               </DialogTitle>
             </DialogHeader>
+
+            {/* Action buttons */}
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleDownload}
+              >
+                <Download className="w-4 h-4 mr-1.5" />
+                Download
+              </Button>
+              <Button
+                variant={image.isFavorited ? "default" : "outline"}
+                size="icon-sm"
+                onClick={handleFavorite}
+                disabled={favoriting}
+              >
+                <Heart
+                  className={`w-4 h-4 ${image.isFavorited ? "fill-current" : ""}`}
+                />
+              </Button>
+              <Button
+                variant="outline"
+                size="icon-sm"
+                onClick={handleCopyPrompt}
+              >
+                {copied ? (
+                  <Check className="w-4 h-4 text-green-500" />
+                ) : (
+                  <Copy className="w-4 h-4" />
+                )}
+              </Button>
+              <Button
+                variant="outline"
+                size="icon-sm"
+                onClick={handleArchive}
+              >
+                <Archive className="w-4 h-4" />
+              </Button>
+            </div>
+
+            <Separator />
 
             <div className="space-y-3">
               <div>
@@ -169,11 +278,10 @@ export function GenerationModal({
               </div>
 
               <div className="flex items-center gap-1.5">
-                <Badge variant="secondary">
-                  {generation.status}
-                </Badge>
+                <Badge variant="secondary">{generation.status}</Badge>
                 <Badge variant="outline">
-                  {generation.batchSize} image{generation.batchSize > 1 ? "s" : ""}
+                  {generation.batchSize} image
+                  {generation.batchSize > 1 ? "s" : ""}
                 </Badge>
               </div>
             </div>

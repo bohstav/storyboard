@@ -1,12 +1,17 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useParams } from "next/navigation";
 import { PromptBar, type PromptSubmitData } from "@/components/prompt-bar";
 import { ImageGallery } from "@/components/image-gallery";
 import { GenerationModal } from "@/components/generation-modal";
+import { GenerationHistory } from "@/components/generation-history";
+import { KeyboardShortcutsDialog } from "@/components/keyboard-shortcuts-dialog";
 import { useGenerationStream } from "@/hooks/use-generation-stream";
+import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { CheckSquare, History, Keyboard } from "lucide-react";
 import type { ModelDef } from "@/lib/models";
 import type {
   Generation,
@@ -29,9 +34,68 @@ export default function ProjectPage() {
     null
   );
   const [modalOpen, setModalOpen] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [showHistory, setShowHistory] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const pendingGenIds = useRef<Set<string>>(new Set());
+  const galleryRef = useRef<HTMLDivElement>(null);
 
-  // Load models + generations
+  const shortcuts = useMemo(
+    () => [
+      {
+        key: "/",
+        action: () => {
+          const textarea = document.querySelector<HTMLTextAreaElement>(
+            'textarea[placeholder*="Describe"]'
+          );
+          textarea?.focus();
+        },
+        description: "Focus prompt bar",
+      },
+      {
+        key: "s",
+        action: () => {
+          setSelectionMode((prev) => {
+            if (prev) setSelectedIds(new Set());
+            return !prev;
+          });
+        },
+        description: "Toggle selection mode",
+      },
+      {
+        key: "h",
+        action: () => setShowHistory((prev) => !prev),
+        description: "Toggle history panel",
+      },
+      {
+        key: "Escape",
+        action: () => {
+          if (modalOpen) {
+            setModalOpen(false);
+          } else if (selectionMode) {
+            setSelectionMode(false);
+            setSelectedIds(new Set());
+          }
+        },
+        description: "Close modal / Exit selection",
+      },
+      {
+        key: "g",
+        action: () => galleryRef.current?.scrollTo({ top: 0, behavior: "smooth" }),
+        description: "Scroll to top",
+      },
+      {
+        key: "?",
+        action: () => setShowShortcuts((prev) => !prev),
+        description: "Show keyboard shortcuts",
+      },
+    ],
+    [modalOpen, selectionMode]
+  );
+
+  useKeyboardShortcuts(shortcuts);
+
   useEffect(() => {
     async function load() {
       setLoading(true);
@@ -51,7 +115,6 @@ export default function ProjectPage() {
           setProjectId(data.projectId);
           setGenerations(data.generations);
 
-          // Find any in-progress generations to stream
           const pending = data.generations.find(
             (g: Generation) =>
               g.status === "queued" ||
@@ -70,7 +133,6 @@ export default function ProjectPage() {
     load();
   }, [slug]);
 
-  // SSE handler
   const handleStreamEvent = useCallback(
     (event: GenerationEvent) => {
       setGenerations((prev) =>
@@ -87,14 +149,12 @@ export default function ProjectPage() {
       if (event.status === "succeeded" || event.status === "failed") {
         pendingGenIds.current.delete(event.generationId);
 
-        // Refresh to get images
         if (event.status === "succeeded") {
           fetch(`/api/projects/${slug}/generations`)
             .then((r) => r.json())
             .then((data) => setGenerations(data.generations));
         }
 
-        // Find next pending generation to stream
         const nextPending = [...pendingGenIds.current][0];
         setActiveStreamId(nextPending || null);
       }
@@ -104,7 +164,6 @@ export default function ProjectPage() {
 
   useGenerationStream(activeStreamId, handleStreamEvent);
 
-  // Submit handler
   const handleSubmit = useCallback(
     async (data: PromptSubmitData) => {
       if (!projectId) return;
@@ -134,7 +193,6 @@ export default function ProjectPage() {
 
         const { generationId } = await res.json();
 
-        // Add optimistic generation to list
         const newGen: Generation = {
           id: generationId,
           projectId,
@@ -173,6 +231,46 @@ export default function ProjectPage() {
     []
   );
 
+  const handleFavoriteToggle = useCallback(
+    (imageId: string, favorited: boolean) => {
+      setGenerations((prev) =>
+        prev.map((g) => ({
+          ...g,
+          images: g.images.map((img) =>
+            img.id === imageId ? { ...img, isFavorited: favorited } : img
+          ),
+        }))
+      );
+      if (modalImage?.id === imageId) {
+        setModalImage((prev) =>
+          prev ? { ...prev, isFavorited: favorited } : prev
+        );
+      }
+    },
+    [modalImage]
+  );
+
+  const handleArchiveImages = useCallback((imageIds: string[]) => {
+    const idSet = new Set(imageIds);
+    setGenerations((prev) =>
+      prev.map((g) => ({
+        ...g,
+        images: g.images.map((img) =>
+          idSet.has(img.id)
+            ? { ...img, archivedAt: new Date().toISOString() }
+            : img
+        ),
+      }))
+    );
+  }, []);
+
+  const handleArchiveSingle = useCallback(
+    (imageId: string) => {
+      handleArchiveImages([imageId]);
+    },
+    [handleArchiveImages]
+  );
+
   if (loading) {
     return (
       <div className="flex flex-col gap-6 h-full">
@@ -201,7 +299,7 @@ export default function ProjectPage() {
             Project not found
           </h1>
           <p className="text-muted-foreground">
-            This project doesn't exist or you don't have access.
+            This project doesn&apos;t exist or you don&apos;t have access.
           </p>
         </div>
       </div>
@@ -210,12 +308,63 @@ export default function ProjectPage() {
 
   return (
     <div className="flex flex-col h-full gap-4">
-      {/* Gallery area */}
-      <div className="flex-1 overflow-y-auto pr-1">
-        <ImageGallery
-          generations={generations}
-          onImageClick={handleImageClick}
-        />
+      {/* Toolbar */}
+      <div className="flex items-center gap-2 shrink-0">
+        <div className="flex-1" />
+        <Button
+          variant={selectionMode ? "default" : "outline"}
+          size="sm"
+          onClick={() => {
+            setSelectionMode(!selectionMode);
+            if (selectionMode) setSelectedIds(new Set());
+          }}
+        >
+          <CheckSquare className="w-4 h-4 mr-1.5" />
+          {selectionMode ? "Cancel" : "Select"}
+        </Button>
+        <Button
+          variant={showHistory ? "default" : "outline"}
+          size="sm"
+          onClick={() => setShowHistory(!showHistory)}
+        >
+          <History className="w-4 h-4 mr-1.5" />
+          History
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={() => setShowShortcuts(true)}
+          title="Keyboard shortcuts (?)"
+        >
+          <Keyboard className="w-4 h-4" />
+        </Button>
+      </div>
+
+      {/* Main content area */}
+      <div className="flex flex-1 gap-4 overflow-hidden">
+        {/* Gallery area */}
+        <div ref={galleryRef} className="flex-1 overflow-y-auto pr-1">
+          <ImageGallery
+            generations={generations}
+            onImageClick={handleImageClick}
+            onFavoriteToggle={handleFavoriteToggle}
+            onArchiveImages={handleArchiveImages}
+            selectionMode={selectionMode}
+            onSelectionModeChange={setSelectionMode}
+            selectedIds={selectedIds}
+            onSelectionChange={setSelectedIds}
+          />
+        </div>
+
+        {/* Side panel: generation history */}
+        {showHistory && (
+          <div className="w-80 shrink-0 overflow-y-auto border-l pl-4">
+            <GenerationHistory
+              generations={generations}
+              onImageClick={handleImageClick}
+            />
+          </div>
+        )}
       </div>
 
       {/* Prompt bar pinned to bottom */}
@@ -234,6 +383,14 @@ export default function ProjectPage() {
         generation={modalGeneration}
         open={modalOpen}
         onOpenChange={setModalOpen}
+        onFavoriteToggle={handleFavoriteToggle}
+        onArchive={handleArchiveSingle}
+      />
+
+      {/* Keyboard shortcuts dialog */}
+      <KeyboardShortcutsDialog
+        open={showShortcuts}
+        onOpenChange={setShowShortcuts}
       />
     </div>
   );
