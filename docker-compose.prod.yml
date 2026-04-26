@@ -1,0 +1,12 @@
+# Production volume override — bind-mount to separate disks for I/O isolation.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#
+# Adjust paths to point to separate physical volumes/partitions on your host.
+services:
+  postgres:
+    volumes:
+      - /mnt/ssd/storyboard/pgdata:/var/lib/postgresql/data
+
+  minio:
+    volumes:
+      - /mnt/storage/storyboard/miniodata:/data

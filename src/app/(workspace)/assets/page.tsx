@@ -23,6 +23,7 @@ import {
   Palette,
 } from "lucide-react";
 import type { Asset } from "@/lib/types";
+import { apiFetch } from "@/lib/api-client";
 
 const KIND_CONFIG = {
   reference_image: {
@@ -76,7 +77,7 @@ export default function AssetsPage() {
     setCreating(true);
 
     try {
-      const res = await fetch("/api/assets", {
+      const res = await apiFetch("/api/assets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

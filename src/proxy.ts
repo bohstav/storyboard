@@ -12,6 +12,27 @@ const sessionOptions = {
   cookieName: "storyboard-session",
 };
 
+const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function checkCsrf(request: NextRequest): boolean {
+  if (!STATE_CHANGING_METHODS.has(request.method)) return true;
+
+  // Allow webhook callbacks from external services
+  if (request.nextUrl.pathname.startsWith("/api/webhooks/")) return true;
+
+  const origin = request.headers.get("origin");
+  const host = request.headers.get("host");
+
+  if (!origin || !host) return false;
+
+  try {
+    const originHost = new URL(origin).host;
+    return originHost === host;
+  } catch {
+    return false;
+  }
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -22,6 +43,11 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith("/favicon.ico")
   ) {
     return NextResponse.next();
+  }
+
+  // CSRF check for all state-changing API requests
+  if (pathname.startsWith("/api/") && !checkCsrf(request)) {
+    return NextResponse.json({ error: "CSRF validation failed" }, { status: 403 });
   }
 
   if (pathname === "/login") {

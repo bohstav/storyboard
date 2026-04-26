@@ -18,6 +18,7 @@ import {
   Check,
 } from "lucide-react";
 import { MODEL_REGISTRY } from "@/lib/models";
+import { apiFetch } from "@/lib/api-client";
 import type { Generation, GeneratedImage } from "@/lib/types";
 
 interface GenerationModalProps {
@@ -79,7 +80,7 @@ export function GenerationModal({
     if (!image || favoriting) return;
     setFavoriting(true);
     try {
-      const res = await fetch(`/api/images/${image.id}/favorite`, {
+      const res = await apiFetch(`/api/images/${image.id}/favorite`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ favorited: !image.isFavorited }),
@@ -94,7 +95,7 @@ export function GenerationModal({
 
   const handleArchive = useCallback(async () => {
     if (!image) return;
-    const res = await fetch(`/api/images/${image.id}/archive`, {
+    const res = await apiFetch(`/api/images/${image.id}/archive`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ archived: true }),

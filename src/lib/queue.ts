@@ -24,8 +24,8 @@ export interface DownloadJobData {
 export const generationQueue = new Queue("generation", {
   connection: redis,
   defaultJobOptions: {
-    removeOnComplete: 100,
-    removeOnFail: 200,
+    removeOnComplete: 1000,
+    removeOnFail: 500,
   },
 });
 

@@ -13,6 +13,7 @@ import {
   ArrowRight,
   Keyboard,
 } from "lucide-react";
+import { apiFetch } from "@/lib/api-client";
 
 export default function WorkspacePage() {
   const router = useRouter();
@@ -32,7 +33,7 @@ export default function WorkspacePage() {
     setCreating(true);
 
     try {
-      const res = await fetch("/api/projects", {
+      const res = await apiFetch("/api/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: name.trim() }),

@@ -4,11 +4,16 @@ import { generations } from "@/lib/db/schema";
 import { getModel } from "@/lib/models";
 import { enqueueSubmit } from "@/lib/queue";
 import { computeIdempotencyKey } from "@/lib/idempotency";
+import { csrfGuard } from "@/lib/csrf";
 import { eq, and, gt } from "drizzle-orm";
 
 const DEDUP_WINDOW_MS = 60_000;
+const MAX_PROMPT_LENGTH = 10_000;
 
 export async function POST(request: Request) {
+  const denied = csrfGuard(request);
+  if (denied) return denied;
+
   const session = await getSession();
   if (!session.isLoggedIn || !session.userId) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -22,6 +27,18 @@ export async function POST(request: Request) {
       { error: "projectId, prompt, and modelId are required" },
       { status: 400 }
     );
+  }
+
+  if (typeof prompt !== "string" || prompt.length > MAX_PROMPT_LENGTH) {
+    return Response.json({ error: "Prompt too long" }, { status: 400 });
+  }
+
+  if (negativePrompt && (typeof negativePrompt !== "string" || negativePrompt.length > MAX_PROMPT_LENGTH)) {
+    return Response.json({ error: "Negative prompt too long" }, { status: 400 });
+  }
+
+  if (typeof projectId !== "string" || typeof modelId !== "string") {
+    return Response.json({ error: "Invalid field types" }, { status: 400 });
   }
 
   const model = getModel(modelId);

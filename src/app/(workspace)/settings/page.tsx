@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 import { Check, Eye, EyeOff, Loader2 } from "lucide-react";
+import { apiFetch } from "@/lib/api-client";
 
 interface SettingsData {
   hasKieApiKey: boolean;
@@ -64,7 +65,7 @@ export default function SettingsPage() {
     setPasswordMessage(null);
 
     try {
-      const res = await fetch("/api/settings", {
+      const res = await apiFetch("/api/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ currentPassword, newPassword }),
@@ -95,7 +96,7 @@ export default function SettingsPage() {
     setApiKeyMessage(null);
 
     try {
-      const res = await fetch("/api/settings", {
+      const res = await apiFetch("/api/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ kieApiKey: kieApiKey || null }),

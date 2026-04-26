@@ -88,6 +88,33 @@ services:
       timeout: 3s
       retries: 5
 
+  backup:
+    image: alpine:3.19
+    entrypoint: /bin/sh
+    command:
+      - -c
+      - |
+        apk add --no-cache postgresql16-client bash jq curl &&
+        curl -fsSL https://dl.min.io/client/mc/release/linux-amd64/mc -o /usr/local/bin/mc &&
+        chmod +x /usr/local/bin/mc &&
+        echo "0 2 * * * /scripts/backup-postgres.sh >> /var/log/backup.log 2>&1" | crontab - &&
+        crond -f -l 2
+    volumes:
+      - ./scripts/backup-postgres.sh:/scripts/backup-postgres.sh:ro
+    environment:
+      - PGHOST=postgres
+      - PGUSER=storyboard
+      - PGDATABASE=storyboard
+      - PGPASSWORD=storyboard
+      - MINIO_ENDPOINT=http://minio:9000
+      - MINIO_ACCESS_KEY=minioadmin
+      - MINIO_SECRET_KEY=minioadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
   caddy:
     image: caddy:2-alpine
     ports:
@@ -102,7 +129,15 @@ services:
 
 volumes:
   pgdata:
+    labels:
+      com.storyboard.description: "PostgreSQL data — back up regularly"
+      com.storyboard.backup: "true"
   redisdata:
+    labels:
+      com.storyboard.description: "Redis persistence (optional, jobs are recoverable)"
   miniodata:
+    labels:
+      com.storyboard.description: "MinIO object storage — generated images"
+      com.storyboard.backup: "true"
   caddydata:
   caddyconfig:

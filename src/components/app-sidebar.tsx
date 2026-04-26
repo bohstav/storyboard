@@ -34,6 +34,7 @@ import {
   ArchiveRestore,
 } from "lucide-react";
 import type { Project } from "@/lib/types";
+import { apiFetch } from "@/lib/api-client";
 
 export function AppSidebar() {
   const router = useRouter();
@@ -58,7 +59,7 @@ export function AppSidebar() {
     setCreating(true);
 
     try {
-      const res = await fetch("/api/projects", {
+      const res = await apiFetch("/api/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: newProjectName.trim() }),
@@ -83,7 +84,7 @@ export function AppSidebar() {
         return;
       }
 
-      const res = await fetch(`/api/projects/${slug}/rename`, {
+      const res = await apiFetch(`/api/projects/${slug}/rename`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: renameValue.trim() }),
@@ -105,7 +106,7 @@ export function AppSidebar() {
 
   const handleArchive = useCallback(
     async (slug: string, archive: boolean) => {
-      const res = await fetch(`/api/projects/${slug}/archive`, {
+      const res = await apiFetch(`/api/projects/${slug}/archive`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ archived: archive }),
@@ -125,7 +126,7 @@ export function AppSidebar() {
   );
 
   async function handleLogout() {
-    await fetch("/api/auth/logout", { method: "POST" });
+    await apiFetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
     router.refresh();
   }

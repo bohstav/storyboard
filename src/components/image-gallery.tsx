@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import type { Generation, GeneratedImage } from "@/lib/types";
+import { apiFetch } from "@/lib/api-client";
 
 interface ImageGalleryProps {
   generations: Generation[];
@@ -147,7 +148,7 @@ function ImageCard({
   const handleFavorite = useCallback(
     async (e: React.MouseEvent) => {
       e.stopPropagation();
-      const res = await fetch(`/api/images/${image.id}/favorite`, {
+      const res = await apiFetch(`/api/images/${image.id}/favorite`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ favorited: !image.isFavorited }),
@@ -338,7 +339,7 @@ export function ImageGallery({
     const ids = [...selectedIds];
     await Promise.all(
       ids.map((id) =>
-        fetch(`/api/images/${id}/archive`, {
+        apiFetch(`/api/images/${id}/archive`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ archived: true }),

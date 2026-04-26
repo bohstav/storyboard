@@ -13,6 +13,9 @@ import {
 } from "../src/lib/kie-client";
 import { getModel } from "../src/lib/models";
 import type { SubmitJobData, PollJobData, DownloadJobData } from "../src/lib/queue";
+import { createLogger } from "../src/lib/logger";
+
+const log = createLogger("worker");
 
 const connection = new IORedis(process.env.REDIS_URL || "redis://localhost:6379", {
   maxRetriesPerRequest: null,
@@ -266,7 +269,7 @@ async function handleDownload(data: DownloadJobData) {
 const worker = new Worker(
   "generation",
   async (job) => {
-    console.log(`[worker] Processing ${job.name} job ${job.id}`);
+    log.info("Processing job", { jobName: job.name, jobId: job.id });
 
     switch (job.name) {
       case "submit":
@@ -279,7 +282,7 @@ const worker = new Worker(
         await handleDownload(job.data as DownloadJobData);
         break;
       default:
-        console.log(`[worker] Unknown job type: ${job.name}`);
+        log.warn("Unknown job type", { jobName: job.name });
     }
   },
   {
@@ -294,14 +297,17 @@ const worker = new Worker(
 );
 
 worker.on("completed", (job) => {
-  console.log(`[worker] Job ${job.id} (${job.name}) completed`);
+  log.info("Job completed", { jobId: job.id, jobName: job.name });
 });
 
 worker.on("failed", (job, err) => {
-  console.error(`[worker] Job ${job?.id} (${job?.name}) failed:`, err.message);
+  log.error("Job failed", err, { jobId: job?.id, jobName: job?.name });
 
   if (err instanceof KieApiError && !err.isRetryable) {
-    console.error(`[worker] Non-retryable Kie.ai error (${err.statusCode}), marking failed`);
+    log.error("Non-retryable Kie.ai error, marking generation failed", err, {
+      statusCode: err.statusCode,
+      generationId: job?.data?.generationId,
+    });
     if (job?.data?.generationId) {
       db.update(schema.generations)
         .set({
@@ -316,17 +322,17 @@ worker.on("failed", (job, err) => {
             errorMessage: err.message,
           })
         )
-        .catch((e) => console.error("[worker] Failed to update generation status:", e));
+        .catch((e) => log.error("Failed to update generation status", e));
     }
   }
 });
 
 worker.on("ready", () => {
-  console.log("[worker] BullMQ worker connected and ready");
+  log.info("BullMQ worker connected and ready");
 });
 
 worker.on("error", (err) => {
-  console.error("[worker] Worker error:", err);
+  log.error("Worker error", err);
 });
 
-console.log("[worker] Starting...");
+log.info("Worker starting");

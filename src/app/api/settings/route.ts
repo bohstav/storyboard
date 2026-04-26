@@ -1,6 +1,7 @@
 import { getSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
+import { csrfGuard } from "@/lib/csrf";
 import { eq } from "drizzle-orm";
 import argon2 from "argon2";
 
@@ -35,6 +36,9 @@ export async function GET() {
 }
 
 export async function PATCH(request: Request) {
+  const denied = csrfGuard(request);
+  if (denied) return denied;
+
   const session = await getSession();
   if (!session.isLoggedIn || !session.userId) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
